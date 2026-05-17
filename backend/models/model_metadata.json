@@ -1,0 +1,25 @@
+{
+    "exog_features": [
+        "co",
+        "day_of_week_cos",
+        "day_of_week_sin",
+        "day_of_year_cos",
+        "day_of_year_sin",
+        "month_cos",
+        "month_sin",
+        "no2",
+        "pm10",
+        "pm25",
+        "quarter_cos",
+        "quarter_sin",
+        "so2",
+        "week_cos",
+        "week_sin"
+    ],
+    "series_col": [
+        "AQI"
+    ],
+    "lags": 10,
+    "steps": 30,
+    "backend": "torch"
+}

@@ -1,0 +1,15 @@
+customtkinter==5.2.2
+Pillow>=11.0.0
+requests==2.33.0
+skforecast
+pandas
+torch
+joblib
+feature_engine
+scikit-learn
+numpy
+pyserial
+statsmodels
+keras>=3.0
+matplotlib
+python-dotenv

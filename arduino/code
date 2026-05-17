@@ -1,0 +1,202 @@
+#include <SoftwareSerial.h>
+#include <math.h>
+#include <DHT.h>
+
+// ===== PMS5003 =====
+#define PMS_RX 10
+#define PMS_TX 11
+SoftwareSerial pmsSerial(PMS_RX, PMS_TX);
+
+// ===== MQ7 =====
+#define MQ7_PIN A0   // CO
+
+// ===== RAIN SENSOR =====
+#define RAIN_AO A1   // Analog
+#define RAIN_DO 7    // Digital
+
+// ===== DHT11 =====
+#define DHTPIN 8
+#define DHTTYPE DHT11
+
+DHT dht(DHTPIN, DHTTYPE);
+
+// ===== MQ7 CONFIG =====
+#define RL 10.0
+
+// ===== R0 MQ7 =====
+float R0_MQ7 = 1.33;
+
+// ===== FILTER =====
+float co_f = 0;
+
+// ===== TIME =====
+unsigned long lastTime = 0;
+const unsigned long interval = 5000;
+
+// ===== PMS =====
+unsigned char buf[32];
+int idx = 0;
+int pm2_5 = 0;
+int pm10 = 0;
+
+// ===== READ ADC =====
+int readADC(int pin) {
+
+  long sum = 0;
+
+  for (int i = 0; i < 20; i++) {
+
+    sum += analogRead(pin);
+
+    delay(2);
+  }
+
+  return sum / 20;
+}
+
+// ===== TÍNH Rs =====
+float getRs(int adc) {
+
+  if (adc < 10) adc = 10;
+
+  if (adc > 1010) adc = 1010;
+
+  float Vout = adc * 5.0 / 1023.0;
+
+  return (5.0 - Vout) * RL / Vout;
+}
+
+// ===== TÍNH PPM =====
+float getPPM(float Rs, float R0, float a, float b) {
+
+  float ratio = Rs / R0;
+
+  if (ratio <= 0) return 0;
+
+  float x = (log10(ratio) - b) / a;
+
+  return pow(10, x);
+}
+
+// ===== FILTER =====
+float smooth(float oldVal, float newVal) {
+
+  if (oldVal == 0) return newVal;
+
+  return oldVal * 0.7 + newVal * 0.3;
+}
+
+void setup() {
+
+  Serial.begin(9600);
+
+  pmsSerial.begin(9600);
+
+  dht.begin();
+
+  delay(2000);
+
+  pinMode(RAIN_DO, INPUT);
+
+  lastTime = millis();
+}
+
+void loop() {
+
+  // ===== ĐỌC PMS5003 =====
+  while (pmsSerial.available()) {
+
+    int c = pmsSerial.read();
+
+    if (idx == 0 && c != 0x42) continue;
+
+    buf[idx++] = (unsigned char)c;
+
+    if (idx >= 32) {
+
+      idx = 0;
+
+      if (buf[1] == 0x4D) {
+
+        unsigned int sum = 0;
+
+        for (int i = 0; i < 30; i++) {
+
+          sum += buf[i];
+        }
+
+        unsigned int check = (buf[30] << 8) + buf[31];
+
+        if (sum == check) {
+
+          pm2_5 = (buf[12] << 8) + buf[13];
+
+          pm10 = (buf[14] << 8) + buf[15];
+        }
+      }
+    }
+  }
+
+  // ===== CHU KỲ ĐỌC =====
+  if (millis() - lastTime >= interval) {
+
+    lastTime = millis();
+
+    // ===== MQ7 =====
+    int adc7 = readADC(MQ7_PIN);
+
+    float Rs7 = getRs(adc7);
+
+    float co = getPPM(Rs7, R0_MQ7, -0.77, 1.7);
+
+    if (co < 0) co = 0;
+
+    // ===== CHỐNG OUTLIER =====
+    if (co_f > 0 && co > co_f * 5) {
+
+      co = co_f;
+    }
+
+    // ===== FILTER =====
+    co_f = smooth(co_f, co);
+
+    // ===== RAIN SENSOR =====
+    int rainAnalog = readADC(RAIN_AO);
+
+    int rainDigital = digitalRead(RAIN_DO);
+
+    // ===== DHT11 =====
+    float temperature = dht.readTemperature();
+
+    float humidity = dht.readHumidity();
+
+    // ===== KIỂM TRA LỖI DHT =====
+    if (isnan(temperature) || isnan(humidity)) {
+
+      Serial.println("Loi doc DHT11");
+
+      return;
+    }
+
+    // ===== OUTPUT CSV =====
+    Serial.print(pm2_5);
+    Serial.print(",");
+
+    Serial.print(pm10);
+    Serial.print(",");
+
+    Serial.print(co_f, 2);
+    Serial.print(",");
+
+    Serial.print(rainAnalog);
+    Serial.print(",");
+
+    Serial.print(rainDigital);
+    Serial.print(",");
+
+    Serial.print(temperature, 1);
+    Serial.print(",");
+
+    Serial.println(humidity, 1);
+  }
+}
